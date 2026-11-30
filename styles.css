@@ -1552,6 +1552,7 @@ tbody tr:hover .sticky-action-col {
 }
 
 .diff-chain-config {
+  position: relative;
   display: grid;
   gap: 14px;
   margin: 16px 0;
@@ -1798,6 +1799,7 @@ tbody tr:hover .sticky-action-col {
 }
 
 .step-card {
+  position: relative;
   min-height: auto;
   animation: none;
   border: 0;
@@ -8356,6 +8358,23 @@ tbody tr:hover .sticky-action-col {
   background: #fff;
   font-size: 12px;
   font-weight: 700;
+}
+
+.transition-option-help {
+  color: #7b8798;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.upgrade-path-node.is-unavailable {
+  border-color: #f0c4c4;
+  background: #fffafa;
+}
+
+.upgrade-path-node select:disabled {
+  color: #98a2b3;
+  background: #f5f7fa;
+  cursor: not-allowed;
 }
 
 .upgrade-path-arrow {
