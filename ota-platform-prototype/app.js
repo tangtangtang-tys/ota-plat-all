@@ -271,6 +271,26 @@ const transitionVersionOptions = [
   { version: "23.200.100", targetVersions: ["23.422.209.17"], note: "推荐过渡版本，阶段一和阶段二差分包均已匹配" },
 ];
 
+function availableTransitionVersionOptions() {
+  if (state.packageType !== "diff" || state.diffUpgradePath !== "transition") return [];
+  const selectedItems = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
+  if (!selectedItems.length || !state.form.targetVersion) return [];
+  return transitionVersionOptions.filter(option => {
+    if (option.version === state.form.targetVersion || selectedItems.some(item => item.version === option.version)) return false;
+    const sourcePackagesReady = selectedItems.every(item => (item.transitionVersions || []).includes(option.version));
+    const targetPackageReady = (option.targetVersions || []).includes(state.form.targetVersion);
+    return sourcePackagesReady && targetPackageReady;
+  });
+}
+
+function resetInvalidTransitionVersion() {
+  if (state.diffUpgradePath !== "transition") return;
+  const availableOptions = availableTransitionVersionOptions();
+  if (!availableOptions.some(item => item.version === state.transitionVersion)) {
+    state.transitionVersion = availableOptions[0]?.version || "";
+  }
+}
+
 function eligibleSelectedVersions() {
   return state.selectedVersions.filter(version => firmwareVersions.some(item => item.version === version && (state.packageType !== "diff" || item.diffReady)));
 }
@@ -278,6 +298,11 @@ function eligibleSelectedVersions() {
 function transitionPathIssues() {
   if (state.packageType !== "diff" || state.diffUpgradePath !== "transition") return [];
   const selectedItems = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
+  if (!selectedItems.length) return [];
+  const availableOptions = availableTransitionVersionOptions();
+  if (!availableOptions.length) return ["暂无同时满足所有源版本和目标版本的过渡版本差分包"];
+  if (!state.transitionVersion) return ["请选择可用的过渡版本"];
+  if (!availableOptions.some(item => item.version === state.transitionVersion)) return ["当前过渡版本已不满足版本链路，请重新选择"];
   const issues = selectedItems
     .filter(item => !(item.transitionVersions || []).includes(state.transitionVersion))
     .map(item => `${item.version} 没有匹配的过渡版本差分包`);
@@ -365,6 +390,47 @@ const routeMeta = {
 };
 
 const requirementsMarkdown = "# OTA 升级任务管理优化 PRD\n\n## 01. 需求背景与需求范围\n\n### 1.1 需求背景\n\nOTA 升级任务当前已承载多大区设备升级场景，但任务创建链路仍以“大区上下文”为主要操作入口。对于同一目标版本、同一升级策略覆盖多个大区的任务，用户需要分别切换至各目标大区并重复创建任务，任务配置、审批流转和后续复盘也随之拆散到多个独立任务中。\n\n从业务分发模型看，不同升级方式对大区的依赖关系存在差异。文件导入和手动导入属于基于明确设备 ID 的固定清单下发，设备应按其所属大区由后端自动拆分并分发；指定版本下发属于基于分发范围、源版本和策略条件的动态匹配任务，仍需要在创建阶段明确指定分发范围。因此，本次迭代的定位不是新增多大区能力，而是在既有多大区能力基础上，统一不同下发策略的创建口径、执行口径和详情复盘口径。\n\n当前主要问题包括：\n\n| 问题 | 现状表现 | 影响 |\n| --- | --- | --- |\n| 多大区任务创建成本高 | 同一升级目标覆盖多个大区时，需要用户切换大区并重复创建任务 | 增加运营操作成本，存在漏建任务、配置不一致和重复审批的风险 |\n| 固定清单类任务的大区口径不准确 | 文件导入、手动导入仍容易被理解为需要创建人选择或校验大区 | 与后端按设备所属大区自动分发的逻辑不一致，增加无效操作和理解成本 |\n| 指定版本分发范围表达不完整 | 父级大区、中国子节点、多选范围、批量数量上限等规则缺少统一定义 | 研发实现、测试验收和运营配置时对覆盖范围及下发数量理解不一致 |\n| 策略条件能力缺少统一口径 | 各升级方式对自定义策略条件项的支持和展示不一致 | 不利于后续策略扩展，也增加页面和接口字段差异 |\n| 详情复盘缺少分区结构 | 多大区执行结果需要按大区查看，但后端暂不支持跨大区聚合设备明细 | 若页面提供统一“全部”口径，容易造成统计和明细数据理解偏差 |\n| 旧口径残留 | 列表、详情、流程图仍存在顶部大区、任务大区、区域拦截等历史表述 | 影响产品、研发、测试对本次迭代边界的统一理解 |\n\n本次迭代需要优先解决上述问题，原因在于 OTA 升级任务具有批量设备影响面和版本发布风险。若任务创建仍依赖逐大区重复操作，会放大人工配置差异和任务遗漏风险；若不同策略的大区分发口径不统一，会影响后端执行、审批判断、任务完成条件和异常归因；若详情页缺少分区复盘能力，则无法支撑多大区任务执行后的问题定位和效果评估。\n\n### 1.2 迭代目标\n\n本次迭代目标是对既有多大区 OTA 任务管理能力进行操作链路和数据口径优化，降低多大区任务创建成本，明确不同升级策略的分发规则，并提升详情页按大区复盘执行结果的能力。\n\n具体目标如下：\n\n| 目标 | 描述 |\n| --- | --- |\n| 降低多大区创建成本 | 用户无需为覆盖多个大区反复切换大区并重复创建任务；公共任务信息在一次创建流程中完成配置 |\n| 统一不同策略的分发规则 | 文件导入、手动导入按设备 ID 所属大区自动分发；指定版本按用户选择的指定分发范围执行 |\n| 完善指定版本范围与数量规则 | 明确父级大区、中国子节点、多选范围、单批下发数量和任务最大下发数量的业务含义 |\n| 补齐策略条件能力 | 三种升级方式均支持非必填的自定义策略条件项；条件项用于业务匹配，不作为大区校验过滤 |\n| 强化分区复盘能力 | 升级明细按分发范围或设备所属大区切换查看，概览、异常、设备列表和导出均基于当前选中大区 |\n| 清理历史口径 | 移除顶部大区切换、列表任务大区展示、区域不匹配拦截、跨大区聚合明细等不符合本次方案的描述 |\n\n### 1.3 需求范围\n\n本次需求聚焦 OTA 升级任务从创建、发布、执行到详情复盘的完整链路。新版原型以“减少创建时的大区选择负担、保留详情复盘的大区信息”为核心原则。\n\n| 范围 | 内容 |\n| --- | --- |\n| 新增任务 | 基本任务、策略配置、预览发布、保存草稿、提交审批或确认发布 |\n| 升级方式 | 指定版本、文件导入、手动导入 |\n| 大区规则 | 文件/手动按设备 ID 所属大区由后端自动分发；指定版本创建时选择指定分发范围 |\n| 任务列表 | 状态展示、字段展示、筛选、列设置、分页、状态操作；移除全局区域上下文入口和列表区域列 |\n| 任务详情 | 任务概览、策略信息、升级明细、设备所属大区、异常分类、流转明细 |\n\n## 02. 方案结论\n\n新增任务采用三步流程：\n\n| 步骤 | 页面目标 | 关键展示 |\n| --- | --- | --- |\n| 基本任务 | 先录入任务公共信息 | 任务名称、目标固件版本、升级包、任务时间、升级说明 |\n| 策略配置 | 再选择升级方式并配置策略 | 指定版本 / 文件导入 / 手动导入，以及各自策略字段 |\n| 预览发布 | 最后确认预检和发布动作 | 任务摘要、可升级数、异常明细、提交审批或确认发布 |\n\n关键结论：\n\n- 去掉全局区域上下文入口，任务列表不按大区过滤。\n- 任务列表不展示任务区域字段。\n- 文件导入和手动导入创建时不选择大区；后端根据设备 ID 所属大区自动分发。\n- 指定版本仍需在策略配置中选择指定分发范围，因为设备中心当前没有统一查询设备 ID 所属大区的接口。\n- 指定版本分发范围支持多选父级大区，也支持展开中国并选择中国子节点。\n- 所有策略的设备下发不做大区校验过滤；大区信息只用于任务详情、设备明细和复盘统计展示。\n\n## 03. 创建任务设计\n\n### 3.1 基本任务\n\n| 字段 | 要求 |\n| --- | --- |\n| 任务名称 | 必填，1-64 个字符，不允许只输入空格 |\n| 目标固件版本 | 必填，只能选择已上架或已生成升级包版本 |\n| 升级包 | 必填，整包 / 差分包 |\n| 任务时间 | 必填，开始时间不得早于当前时间，结束时间必须晚于开始时间 |\n| 任务升级说明 | 必填，1-500 个有效字符，展示字数统计 |\n\n基本任务步骤不展示任何大区选择。\n\n### 3.2 策略配置\n\n| 升级方式 | 创建时大区规则 | 策略字段 | 发布流转 |\n| --- | --- | --- | --- |\n| 指定版本 | 必须选择指定分发范围 | 指定分发范围、源版本、全量/批量、单批下发数量、任务最大下发数量 | 提交审批 |\n| 文件导入 | 不选择大区 | 设备清单文件、导入总数、可升级数、异常数 | 提交审批 |\n| 手动导入 | 不选择大区 | 设备 ID、源版本、所属大区、校验状态 | 直接发布 |\n\n所有升级方式均支持配置可选策略条件项：\n\n- 策略条件项默认关闭，非必填，不影响进入预览发布和提交发布。\n- 开启后可新增一条或多条条件项，每条条件包含条件项、操作符和条件值，用于后端策略匹配或定制化下发控制。\n- 条件项可覆盖设备标签、设备型号、渠道、客户、地区、设备分组等业务维度。\n- 策略条件项不作为大区校验过滤；即使条件项选择地区，也仅作为业务条件记录和匹配，不拦截设备所属大区。\n- 预览发布和详情需展示已配置的策略条件；未配置时展示“未配置”或不展示条件明细。\n\n指定版本的分发范围选择规则：\n\n- 指定版本可以选择多个分发范围。\n- 可选父级大区为中国、香港、法兰福克、硅谷等。\n- 中国支持展开选择杭州、杭州低功耗、深圳、成都、上海（宠物）等子节点。\n- 选择“中国”父级表示覆盖全部中国子节点。\n- 只选择部分中国子节点时，中国父级展示半选态。\n- 香港、法兰福克、硅谷当前作为叶子节点处理。\n- 分发范围用于后端匹配指定版本设备范围，并在详情页按范围拆分展示执行情况。\n- 指定版本执行时不做额外设备级大区过滤校验。\n\n指定版本批量数量规则：\n\n| 字段 | 含义 | 默认 |\n| --- | --- | --- |\n| 单批下发数量 | 每轮最多下发多少台，用于控制灰度节奏 | 必填，大于 0 |\n| 任务最大下发数量 | 本任务累计最多下发多少台，达到后停止继续匹配新设备 | 不限制 |\n\n- 单批下发数量对整个任务生效，不按大区分别乘算。\n- 任务最大下发数量对整个任务生效，不按大区分别乘算。\n- 多个大区实际消耗数量由设备满足条件和系统匹配顺序决定。\n- 若达到任务最大下发数量，系统停止匹配新设备；已下发设备全部有最终结果后，任务可提前完成。\n- 若未设置任务最大下发数量，任务持续动态匹配，直到任务结束时间、无可匹配设备或用户手动结束。\n\n文件导入和手动导入的大区规则：\n\n- 创建时不展示大区选择控件。\n- 上传或录入设备 ID 后，可展示设备所属大区作为校验辅助信息。\n- 发布后由后端按设备 ID 所属大区分发到对应大区。\n- 设备区域归属不再作为创建拦截原因，不提示用户切换区域后再创建。\n\n### 3.3 预览发布\n\n| 内容 | 展示要求 |\n| --- | --- |\n| 基本信息摘要 | 任务名称、目标版本、升级包、任务时间、升级说明 |\n| 策略摘要 | 升级方式、指定版本分发范围或自动按设备大区分发说明 |\n| 设备规模 | 指定版本展示全量、批量单批数量、任务最大下发数量；文件/手动展示清单总数、可升级数、异常数 |\n| 异常明细 | 展示已是目标版本、差分包不可用、版本不匹配、设备不存在等原因 |\n| 发布动作 | 指定版本/文件导入为提交审批；手动导入为确认发布 |\n\n异常原因中不再包含区域不匹配类拦截。\n\n### 3.4 草稿规则\n\n- 基本任务或策略配置过程中均可保存草稿。\n- 草稿进入列表状态为“待发布”。\n- 待发布任务支持编辑和删除。\n- 草稿再次编辑时回到保存时的步骤。\n- 切换升级方式时，仅保留基本任务信息，策略私有配置按新方式重新配置。\n\n### 3.5 创建任务校验\n\n| 校验对象 | 校验时机 | 校验规则 |\n| --- | --- | --- |\n| 基本任务 | 进入策略配置、提交发布 | 任务名称、目标版本、升级包、任务时间、升级说明必填 |\n| 指定版本策略 | 进入预览发布、提交发布 | 必须选择指定分发范围，至少选择一个源版本；批量模式下单批下发数量必须大于 0，任务最大下发数量默认可不填；若填写任务最大下发数量，必须大于等于单批下发数量 |\n| 文件导入策略 | 进入预览发布、提交发布 | 必须上传设备清单，且存在可升级设备 |\n| 手动导入策略 | 进入预览发布、提交发布 | 至少 1 台可升级设备，最多 10 台，设备 ID 不允许重复 |\n\n## 04. 任务状态定义\n\n![OTA 任务状态流转图](assets/ota-task-lifecycle-flow.svg)\n\n| 状态 | 业务含义 | 进入条件 | 可操作项 | 退出条件 |\n| --- | --- | --- | --- | --- |\n| 待发布 | 草稿态，任务未正式提交 | 保存草稿；编辑草稿后再次保存 | 编辑、删除、提交发布 | 指定版本/文件导入提交后进入待审批；手动导入确认发布后进入待执行或升级中 |\n| 待审批 | 已提交审批，尚未允许执行 | 指定版本或文件导入提交发布且预检通过 | 详情 | 审批通过进入待执行或升级中；审批驳回进入已驳回；审批超时或执行窗口失效进入已失效 |\n| 待执行 | 已发布，等待计划开始时间 | 审批通过但未到开始时间；手动导入发布成功但未到开始时间 | 详情 | 到达开始时间进入升级中；开始前任务窗口失效进入已失效 |\n| 升级中 | 任务正在匹配、下发或等待设备回执 | 到达开始时间且任务窗口有效 | 详情、结束任务 | 全部纳入执行的设备产生最终结果或达到提前完成条件进入已完成；用户确认结束进入中止中；任务窗口结束后停止继续匹配并进入已完成 |\n| 中止中 | 用户已确认结束任务，系统正在停止新增匹配和新增下发，但已下发设备仍可能处于升级中 | 升级中状态下用户确认结束任务 | 详情 | 已下发设备全部产生最终结果或达到超时收敛条件后进入已结束 |\n| 已完成 | 系统正常结束，任务不可再执行 | 执行窗口结束；固定清单全部处理完成；指定版本达到任务最大下发数量且已下发设备全部有最终结果；无新的可匹配设备且执行链路已收敛 | 详情、复制重建 | 终态 |\n| 已结束 | 用户提前终止后的最终收敛状态，系统不再继续匹配或下发 | 中止中状态下已下发设备全部产生最终结果或超时收敛 | 详情、复制重建 | 终态 |\n| 已驳回 | 审批未通过，任务不执行 | 审批人驳回发布申请 | 详情、复制重建 | 终态 |\n| 已失效 | 任务未进入可执行链路且窗口已不可用 | 审批超时；审批通过时任务结束时间已过；待执行阶段到达结束时间仍未启动 | 详情、复制重建 | 终态 |\n\n状态流转规则：\n\n- 待发布是唯一可编辑原任务配置的状态；进入待审批、待执行或升级中后不允许修改原任务配置。\n- 删除仅允许待发布草稿，不作为任务终态进入详情。\n- 指定版本和文件导入必须先进入待审批；手动导入无需审批，发布后按任务时间直接进入待执行或升级中。\n- 审批通过时若当前时间早于开始时间，进入待执行；若当前时间处于开始和结束时间之间，直接进入升级中；若结束时间已过，进入已失效。\n- 待执行阶段不提供结束任务操作，因为尚未形成执行链路和设备下发记录。\n- 升级中执行结束后进入已完成；用户主动结束先进入中止中，后端需立即停止后续匹配和新增下发，但已下发设备的最终回执仍可在详情中更新。\n- 中止中不再展示结束任务操作，避免用户重复点击；页面需提示仍存在升级中的设备，需等待设备回执或超时收敛后进入已结束。\n- 已完成、已结束、已驳回、已失效均为终态，只允许查看详情和复制重建。\n\n## 05. 三种升级方式流程\n\n新增任务统一采用三步创建流程：\n\n![新增任务三步流程图](assets/ota-create-task-flow.svg)\n\n### 5.1 指定版本\n\n![指定版本下发业务流程图](assets/ota-specified-current-region-flow.svg)\n\n指定版本适用于根据分发范围、源版本和策略条件动态圈选设备的任务。由于设备中心当前没有统一查询设备 ID 所属大区的接口，创建时必须选择指定分发范围。\n\n| 阶段 | 处理规则 | 产出 |\n| --- | --- | --- |\n| 策略配置 | 选择一个或多个分发范围；支持中国父级、中国子节点，以及香港、法兰福克、硅谷等父级或叶子大区 | dispatchRegions |\n| 版本配置 | 选择一个或多个源版本；目标版本来自基本任务 | sourceVersions、targetVersion |\n| 数量配置 | 选择全量或批量；批量必填单批下发数量；任务最大下发数量默认不限制 | quantityMode、batchLimit、maxDispatchTotal |\n| 策略条件 | 可选配置设备标签、型号、渠道、客户、地区、设备分组等条件项 | strategyCondition |\n| 预览发布 | 校验分发范围、源版本、时间窗口和批量数量；展示策略摘要 | previewSnapshot |\n| 审批 | 提交审批，审批通过后按任务时间进入待执行或升级中 | approvalRecord |\n| 执行 | 后端按分发范围、源版本、策略条件动态匹配设备；批量任务按全局单批数量和全局最大下发数量控制节奏 | regionExecution、deviceExecution |\n| 详情复盘 | 升级明细按分发范围 tab 查看，不提供全部聚合 tab | regionStats、deviceList |\n\n指定版本分发拆分规则：\n\n![指定版本多范围执行拆分流程图](assets/ota-specified-cross-region-flow.svg)\n\n- 选择“中国”父级时，任务配置记录父级选择，执行和详情按中国子节点拆分展示。\n- 选择部分中国子节点时，只对已选子节点建立分区执行记录。\n- 香港、法兰福克、硅谷作为独立分发范围展示。\n- 多个分发范围共用同一个任务最大下发数量；达到最大下发数量后停止匹配新设备。\n- 全量模式不展示未知总量和未处理数；批量模式展示单批下发数量、任务最大下发数量和已下发进度。\n- 所有策略条件只参与业务匹配，不作为大区校验过滤。\n\n### 5.2 文件导入\n\n![文件导入下发业务流程图](assets/ota-file-import-flow.svg)\n\n文件导入适用于运营人员上传固定设备清单的任务。创建时不选择大区，后端按设备 ID 所属大区自动拆分执行。\n\n| 阶段 | 处理规则 | 产出 |\n| --- | --- | --- |\n| 文件上传 | 上传设备 ID 清单，系统解析、去重并校验格式 | uploadRecord、rawDeviceList |\n| 设备校验 | 校验设备是否存在、当前版本、是否已是目标版本、差分包是否可用 | precheckResult、exceptionList |\n| 大区识别 | 根据设备 ID 查询设备所属大区，仅作为拆分执行和详情展示字段 | deviceRegion |\n| 策略条件 | 可选配置策略条件项；条件项不拦截设备所属大区 | strategyCondition |\n| 预览发布 | 展示导入总数、去重后总数、可升级数、异常数和异常原因 | previewSnapshot |\n| 审批 | 提交审批，审批通过后进入待执行或升级中 | approvalRecord |\n| 执行 | 后端按设备所属大区拆分子执行单，下发到对应大区 | regionExecution、deviceExecution |\n| 详情复盘 | 升级明细按设备所属大区 tab 查看概览、异常和设备列表，不提供跨大区聚合明细 | regionStats、deviceList |\n\n文件导入异常原因中不得包含区域不匹配、非当前大区、请切换大区等旧口径。\n\n### 5.3 手动导入\n\n![手动导入下发业务流程图](assets/ota-manual-import-flow.svg)\n\n手动导入适用于小规模、临时性的固定设备升级任务。创建时不选择大区，最多录入 10 台设备，发布后直接进入执行链路。\n\n| 阶段 | 处理规则 | 产出 |\n| --- | --- | --- |\n| 手动录入 | 输入设备 ID，支持逐条校验，最多 10 台，不允许重复 | manualDevices |\n| 设备校验 | 实时查询源版本、设备所属大区、是否可升级和异常原因 | validationStatus、exceptionList |\n| 策略条件 | 可选配置策略条件项；未配置不影响发布 | strategyCondition |\n| 预览发布 | 展示设备清单、可升级数、异常数和设备所属大区 | previewSnapshot |\n| 直接发布 | 无需审批；确认发布后按任务时间进入待执行或升级中 | publishRecord |\n| 执行 | 后端按设备所属大区拆分执行并下发 | regionExecution、deviceExecution |\n| 详情复盘 | 升级明细按设备所属大区 tab 查看概览、异常和设备列表，不提供跨大区聚合明细 | regionStats、deviceList |\n\n## 06. 字段与记录要求\n\n### 6.1 任务主记录字段\n\n| 字段 | 中文名 | 适用范围 | 要求 |\n| --- | --- | --- | --- |\n| taskId | 任务 ID | 全部 | 系统生成，列表、详情、流转记录统一使用 |\n| taskName | 任务名称 | 全部 | 必填，1-64 个有效字符 |\n| upgradeMethod | 升级方式 | 全部 | specified_version / file_import / manual_import |\n| packageType | 升级包类型 | 全部 | full / diff |\n| packageId | 升级包 ID | 全部 | 关联升级包记录，用于下发 |\n| targetVersion | 目标固件版本 | 全部 | 必填，只能选择已上架或已生成升级包版本 |\n| taskStartAt | 任务开始时间 | 全部 | 必填，不得早于当前时间 |\n| taskEndAt | 任务结束时间 | 全部 | 必填，必须晚于开始时间 |\n| description | 任务升级说明 | 全部 | 必填，1-500 个有效字符 |\n| status | 任务状态 | 全部 | 待发布、待审批、待执行、升级中、中止中、已完成、已结束、已驳回、已失效 |\n| draftStep | 草稿所在步骤 | 待发布 | 保存草稿时记录，编辑草稿时回到对应步骤 |\n| approvalRequired | 是否需要审批 | 全部 | 指定版本、文件导入为是；手动导入为否 |\n| dispatchMode | 分发模式 | 全部 | 指定版本为 selected_region；文件/手动为 device_owner_region_auto |\n| dispatchRegions | 指定分发范围 | 指定版本 | 记录父级大区和中国子节点；文件/手动为空 |\n| quantityMode | 数量模式 | 指定版本 | full / batch |\n| batchLimit | 单批下发数量 | 指定版本批量 | 必填，大于 0 |\n| maxDispatchTotal | 任务最大下发数量 | 指定版本批量 | 可为空；为空表示不限制 |\n| deviceTotalDisplay | 升级规模展示值 | 全部 | 指定版本全量展示“全量”；其他展示 N 台 |\n| creator / createdAt / updatedAt | 创建信息 | 全部 | 记录创建人、创建时间、更新时间 |\n| submittedAt | 提交发布时间 | 待审批及之后 | 指定版本、文件导入提交审批时记录；手动导入发布时记录 |\n| approvedAt / approver | 审批通过信息 | 审批通过任务 | 记录审批人和审批通过时间 |\n| rejectedAt / rejectReason | 驳回信息 | 已驳回 | 记录驳回时间和原因 |\n| expiredAt / expireReason | 失效信息 | 已失效 | 记录失效时间和原因 |\n| startedAt | 实际开始时间 | 升级中及之后 | 任务进入升级中时记录 |\n| stoppingAt / stopReason | 中止信息 | 中止中及之后 | 记录用户确认中止时间和中止原因 |\n| completedAt / completeReason | 完成信息 | 已完成 | 记录完成时间和完成原因 |\n| endedAt / endReason | 结束信息 | 已结束 | 记录用户结束时间和结束原因 |\n\n### 6.2 策略配置字段\n\n| 策略 | 字段 | 说明 |\n| --- | --- | --- |\n| 指定版本 | dispatchRegions[] | 指定分发范围，支持父级大区和中国子节点 |\n| 指定版本 | sourceVersions[] | 源版本，可多选 |\n| 指定版本 | quantityMode | full 表示全量；batch 表示批量 |\n| 指定版本 | batchLimit | 单批下发数量，仅批量必填 |\n| 指定版本 | maxDispatchTotal | 任务最大下发数量，空值表示不限制 |\n| 文件导入 | fileId / fileName | 上传文件标识和文件名 |\n| 文件导入 | uploadTotal | 文件原始行数 |\n| 文件导入 | dedupedTotal | 去重后设备数 |\n| 文件导入 | upgradeableTotal | 可升级设备数 |\n| 文件导入 | exceptionTotal | 预检异常设备数 |\n| 文件导入 | importBatchId | 文件解析批次，用于追溯解析结果 |\n| 手动导入 | manualDevices[] | 手动录入设备列表 |\n| 手动导入 | manualTotal | 录入设备数，最大 10 |\n| 手动导入 | upgradeableTotal | 可升级设备数 |\n| 手动导入 | exceptionTotal | 校验异常设备数 |\n| 通用策略条件 | strategyCondition.enabled | 是否启用自定义策略条件，默认 false |\n| 通用策略条件 | strategyCondition.items[] | 条件项列表，非必填 |\n| 通用策略条件 | items[].field | 条件字段，如设备标签、设备型号、渠道、客户、地区、设备分组 |\n| 通用策略条件 | items[].operator | 操作符，如等于、不等于、包含、不包含、在范围内 |\n| 通用策略条件 | items[].values | 条件值，支持单值或多值 |\n| 通用策略条件 | items[].relation | 条件间关系，本期默认为 AND |\n\n### 6.3 策略条件字段\n\n| 字段 | 说明 | 展示要求 |\n| --- | --- | --- |\n| conditionId | 条件唯一标识 | 后端生成或前端临时生成后提交 |\n| fieldCode / fieldName | 条件字段编码和名称 | 页面展示名称，接口传编码 |\n| operator | 操作符 | 与字段类型匹配 |\n| valueCodes / valueLabels | 条件值编码和展示名 | 多选时按数组存储 |\n| valueType | 值类型 | string / number / enum / region / tag |\n| enabled | 是否启用 | 关闭后不参与匹配 |\n| validationStatus | 条件校验状态 | 非必填项；失败时提示但不默认拦截其他策略 |\n| createdAt / updatedAt | 条件更新时间 | 用于详情复盘 |\n\n策略条件展示规则：\n\n- 创建页仅提供配置控件，不展示规则性说明文案。\n- 预览发布展示已配置条件摘要；未配置时展示“未配置”。\n- 详情页展示任务真实配置的策略条件，并支持通过评审口径快速切换查看不同策略条件下的页面状态。\n- 条件字段即使选择地区，也不等同于任务大区校验，不产生区域不匹配异常。\n\n### 6.4 预检与异常字段\n\n| 字段 | 说明 | 适用范围 |\n| --- | --- | --- |\n| precheckId | 预检批次 ID | 全部 |\n| precheckTotal | 参与预检设备数 | 文件导入、手动导入；指定版本可展示预估或不展示未知总数 |\n| upgradeableCount | 可升级设备数 | 全部 |\n| blockedCount | 异常设备数 | 全部 |\n| exceptionType | 异常类型 | 已是目标版本、差分包不可用、版本不匹配、设备不存在、设备离线、设备状态不允许升级等 |\n| exceptionLevel | 异常级别 | blocking / warning |\n| deviceId | 设备标识 | 文件导入、手动导入、执行明细 |\n| currentVersion | 当前固件版本 | 文件导入、手动导入、执行明细 |\n| sourceVersionMatched | 是否命中源版本 | 全部 |\n| deviceRegionCode / deviceRegionName | 设备所属大区 | 文件导入、手动导入、执行明细 |\n| canPublish | 是否允许发布 | 全部 |\n| checkedAt | 预检时间 | 全部 |\n\n### 6.5 分区执行字段\n\n| 字段 | 说明 | 展示要求 |\n| --- | --- | --- |\n| regionExecutionId | 分区执行 ID | 每个分发范围或设备所属大区生成一条 |\n| taskId | 任务 ID | 关联主任务 |\n| regionCode / regionName | 执行大区 | 指定版本为分发范围拆分结果；文件/手动为设备所属大区 |\n| parentRegionCode / parentRegionName | 父级大区 | 中国子节点需记录父级中国 |\n| selectedScopeLabel | 创建时选择范围 | 用于说明是父级覆盖还是子节点直选 |\n| executionStatus | 分区执行状态 | 待执行、升级中、中止中、已完成、已结束、已失效 |\n| matchedCount | 已匹配设备数 | 指定版本动态匹配统计 |\n| dispatchedCount | 已下发设备数 | 已实际下发到设备的数量 |\n| successCount | 升级成功数 | 当前分区统计 |\n| failedCount | 升级失败数 | 当前分区统计 |\n| upgradingCount | 升级中数 | 当前分区统计 |\n| pendingCount | 未处理数 | 固定清单任务展示；指定版本全量可不展示 |\n| successRate | 成功率 | successCount / 已处理数 |\n| lastSyncedAt | 最近更新时间 | 当前分区数据更新时间 |\n| finishReason | 分区完成原因 | 正常完成、用户结束、达到最大下发数量、执行窗口结束等 |\n\n### 6.6 设备明细字段\n\n| 字段 | 说明 | 展示要求 |\n| --- | --- | --- |\n| deviceId | 设备 ID | 必展示 |\n| taskId / regionExecutionId | 任务和分区执行关联 | 用于按大区 tab 查询 |\n| sourceVersion | 源版本 | 指定版本为命中源版本；文件/手动为校验时当前版本 |\n| targetVersion | 目标版本 | 必展示 |\n| packageType | 升级包类型 | 整包 / 差分包 |\n| deviceRegionName | 设备所属大区 | 必展示 |\n| dispatchRegionName | 实际下发大区 | 文件/手动应与设备所属大区一致；指定版本为当前分区 |\n| batchNo | 下发批次 | 批量任务展示 |\n| precheckStatus | 预检状态 | 可升级 / 异常 |\n| deliveryStatus | 下发状态 | 未下发、下发中、下发成功、下发失败 |\n| upgradeStatus | 升级状态 | 未开始、升级中、成功、失败 |\n| failureCategory | 失败分类 | 包下载失败、设备离线、版本不匹配、安装失败、超时等 |\n| failureReason | 失败原因 | 失败时展示 |\n| dispatchedAt / reportedAt / finishedAt | 时间信息 | 最近上报时间必展示 |\n\n### 6.7 流转记录字段\n\n| 字段 | 说明 |\n| --- | --- |\n| flowId | 流转记录 ID |\n| taskId | 任务 ID |\n| fromStatus / toStatus | 流转前后状态 |\n| action | 保存草稿、提交审批、审批通过、审批驳回、开始执行、申请中止、中止收敛完成、系统完成、系统失效 |\n| operatorType | user / system / approval |\n| operatorName | 操作人或系统名称 |\n| operatedAt | 操作时间 |\n| reason | 驳回、结束、失效、完成等原因 |\n| snapshot | 本次流转时的关键字段快照 |\n\n## 07. 列表页承接规则\n\n任务列表展示全部任务，不提供全局区域上下文入口，不按大区过滤，不展示任务区域列。\n\n| 字段 | 展示规则 |\n| --- | --- |\n| 名称 | 展示任务名称、任务 ID、必要状态标签 |\n| 升级方式 | 指定版本 / 文件导入 / 手动导入 |\n| 升级包 | 整包 / 差分包 |\n| 目标版本 | 展示目标固件版本号 |\n| 升级规模 | 指定版本全量展示“全量”；批量、文件导入、手动导入展示 N 台 |\n| 任务时间 | 展示开始和结束时间 |\n| 执行结果 | 非执行态展示 `-`；执行态按各策略统计口径展示 |\n| 状态 | 展示待发布、待审批、待执行、升级中、中止中、已完成等 |\n| 创建人 | 展示任务创建人 |\n| 创建时间 | 展示任务创建时间 |\n| 操作 | 按状态展示编辑、删除、详情、结束任务、复制重建；中止中仅允许查看详情 |\n\n## 08. 详情页承接规则\n\n详情页展示任务本身的完整配置和执行结果。大区信息只在详情页中作为复盘信息出现。\n\n![详情页分区升级明细查看流程图](assets/ota-china-detail-flow.svg)\n\n| 策略 | 详情大区展示 |\n| --- | --- |\n| 指定版本 | 展示指定分发范围，并按大区/子节点拆分执行情况 |\n| 文件导入 | 展示“按设备所属大区自动分发”，并展示设备所属大区分布 |\n| 手动导入 | 展示“按设备所属大区自动分发”，并展示设备所属大区分布 |\n\n指定版本详情的分区升级明细放在“升级明细”页签最上方展示，不在任务概览页签重复展示：\n\n- 按创建时选择的父级大区或中国子节点拆分。\n- 若选择“中国”父级，详情按中国子节点展开展示。\n- 每个分发范围需展示执行状态、已匹配、已下发、成功、失败、升级中、成功率和最近更新时间。\n- 批量任务需展示单批下发数量和任务最大下发数量；任务最大下发数量为不限制时，展示“不限制”。\n- 当前后端无法跨大区汇集设备明细和执行结果，因此升级明细不提供“全部”聚合 tab，也不展示跨分发范围的统一概览。\n- 升级明细默认进入第一个分发范围；页面最上方提供各分发范围 tab，切换 tab 后同步切换当前分区概览、当前分区升级概览、当前分区异常明细和当前分区设备列表。\n- 指定版本升级明细中的统计卡片、异常分类、设备搜索和导出均基于当前选中的分发范围，不支持在页面上切换到全部范围。\n- 指定版本已结束时，当前分区设备列表仅展示已匹配或已下发到该分区链路的设备；未继续匹配的新设备不进入设备明细表。\n- 文件导入和手动导入的设备所属大区分布放在“升级明细”页签内展示，不在任务概览中重复展示执行统计。\n- 从真实任务进入详情后，评审视图默认带入任务自身策略口径，但需保留文件导入、手动导入、指定版本全量、指定版本批量的快速切换能力，用于查阅各策略条件下的状态页面；切换评审口径不修改真实任务配置。\n\n详情页状态与操作规则：\n\n| 状态 | 任务概览 | 升级明细 | 详情页操作 |\n| --- | --- | --- | --- |\n| 待审批 | 展示任务配置、提交审批记录和等待审批节点 | 展示待审批空态，不展示升级概览、异常分类和设备列表 | 无 |\n| 已驳回 | 展示驳回原因、审批流转和任务配置 | 展示已驳回空态，不展示升级概览、异常分类和设备列表 | 复制重建 |\n| 已失效 | 展示失效原因、审批流转和任务配置 | 展示已失效空态，不展示升级概览、异常分类和设备列表 | 复制重建 |\n| 待执行 | 展示计划开始时间和等待执行节点 | 展示待执行空态，不展示升级概览、异常分类和设备列表 | 无 |\n| 升级中 | 展示执行中状态和流转记录 | 展示升级概览、异常分类和设备列表；指定版本按当前分发范围展示 | 结束任务 |\n| 中止中 | 展示用户申请中止时间、中止原因和等待设备回执说明 | 展示升级概览、异常分类和设备列表；升级中设备继续展示为升级中 | 无 |\n| 已完成 | 展示完成时间和最终流转记录 | 展示最终升级概览、异常分类和设备列表；指定版本按当前分发范围展示 | 复制重建 |\n| 已结束 | 展示结束时间、结束原因和最终流转记录 | 固定清单展示结束前已处理设备和未继续下发设备；指定版本仅展示已进入当前分区链路的设备 | 复制重建 |\n\n统计口径要求：\n\n- 已匹配数 / 已处理数 = 升级成功数 + 升级失败数 + 升级中数。\n- 未处理数 = 固定清单总数 - 已处理数；指定版本全量不展示未知总数和未处理数。\n- 固定清单任务的进度条需区分成功、失败、升级中和未处理。\n- 异常分类仅在执行态且存在失败设备时展示。\n\n设备明细表必须包含设备 ID、源版本、目标版本、所属大区、下发状态、升级状态、失败原因、最近上报时间。\n\n## 09. 验收标准\n\n### 9.1 新增任务\n\n| 验收点 | 标准 |\n| --- | --- |\n| 步骤流程 | 新增任务按基本任务、策略配置、预览发布三步完成 |\n| 基本任务 | 不出现大区选择 |\n| 指定版本 | 必须选择至少一个指定分发范围，支持父级大区和中国子节点 |\n| 指定版本批量 | 支持配置单批下发数量；支持配置任务最大下发数量，默认不限制；达到最大下发数量后停止继续匹配新设备 |\n| 策略条件项 | 三种升级方式均可配置多条策略条件项；默认非必填；未配置时不影响发布 |\n| 文件导入 | 不选择大区，上传后提示按设备所属大区自动分发 |\n| 手动导入 | 不选择大区，录入后展示设备所属大区 |\n| 预览发布 | 不出现区域范围拦截类旧口径 |\n\n### 9.2 列表页\n\n| 验收点 | 标准 |\n| --- | --- |\n| 全局区域上下文 | 不展示区域切换入口 |\n| 列表字段 | 不展示任务区域字段 |\n| 列表筛选 | 不按大区过滤 |\n| 状态统计 | 统计全部任务，不按大区聚合 |\n\n### 9.3 详情页\n\n| 验收点 | 标准 |\n| --- | --- |\n| 指定版本 | 在升级明细最上方展示指定分发范围 tab 和分区升级明细，不提供全部范围 tab |\n| 指定版本批量 | 在升级明细中展示单批下发数量、任务最大下发数量，以及按分发范围 tab 拆分的升级结果 |\n| 状态操作 | 待执行详情页不展示结束任务；升级中展示结束任务；中止中不展示结束任务；已完成、已结束、已驳回、已失效展示复制重建 |\n| 非执行态空态 | 待审批、已驳回、已失效、待执行不展示升级概览、异常分类和设备列表 |\n| 策略条件项 | 展示任务创建时配置的策略条件项；未配置时不作为异常或拦截原因 |\n| 文件/手动 | 展示自动按设备所属大区分发 |\n| 设备列表 | 指定版本按当前分发范围展示设备列表，文件/手动展示设备所属大区 |\n| 异常分类 | 不包含区域不匹配类异常 |\n\n## 10. 原型自测清单\n\n| 自测类型 | 检查内容 |\n| --- | --- |\n| 代码可用性 | `app.js` 无语法错误，页面入口可加载 |\n| 文案一致性 | 页面不再出现已废弃的区域上下文、区域范围拦截等旧口径 |\n| 交互覆盖 | 新增任务、保存草稿、发布弹窗、列表筛选、详情切换、导出、结束任务均可用 |\n| 状态覆盖 | 待发布、待审批、待执行、升级中、中止中、已完成、已结束、已驳回、已失效均可展示 |\n| 策略覆盖 | 指定版本、文件导入、手动导入均可切换查看 |\n| 响应式覆盖 | 大屏、中屏、小屏下表单、列表、详情无明显溢出 |\n";
+
+const transitionUpgradeRequirementsMarkdown = `
+
+## 11. 4G 模组差分包过渡升级规则
+
+### 11.1 已确定的业务规则
+
+- 差分包任务支持直接升级和过渡升级，过渡升级只适用于 4G 模组产线。
+- 源版本支持多选，过渡升级时所有源版本共用一个统一过渡版本。
+- 过渡版本候选范围取所有已选源版本可用过渡版本与过渡版本到目标版本可用链路的交集，只展示同时满足两段差分包的候选版本。
+- 候选版本必须属于当前 4G 模组产线，并且两段差分包均处于可下发状态；仅有版本记录但未生成可用升级包的版本不进入候选范围。
+- 源版本增加、删除或目标版本变更后，平台重新计算候选范围；当前过渡版本失效时清空并要求重新选择。
+- 未选择源版本或候选范围为空时，过渡版本选择器不可用，任务不能进入预览。
+- 过渡版本不能与任一源版本或目标版本相同。
+- 两个升级阶段共用一个 OTA 任务、同一批设备范围和同一升级数量策略。
+- 阶段一完成、设备回报过渡版本并重新上线后，设备逐台进入阶段二。
+- 阶段一待稳定属于阶段一，不新增独立的待稳定页签。
+- 升级链路节点是任务详情中唯一的阶段切换入口。
+- 整包任务和差分包直达任务沿用原有详情结构。
+- 本需求不新增设备覆盖记录和操作审批日志。
+
+### 11.2 页面与数据联动
+
+升级明细按以下顺序展示：
+
+\`\`\`text
+升级链路与阶段进度 → 区域升级明细 → 当前阶段概览 → 异常分类 → 设备列表
+\`\`\`
+
+点击阶段节点后，区域统计、成功率、异常分类、设备列表和导出结果必须同步切换到当前阶段。区域页签只负责区域切换，不改变阶段范围。
+
+阶段成功率按“阶段成功 ÷（阶段成功 + 阶段失败）”计算。待稳定、待进入和升级中设备不计入成功率分母。
+
+### 11.3 研发待定规则
+
+稳定校验时长、重连次数、失败重试上限、回退执行方式、回退目标版本字段、任务到期后的状态名称和阶段节点数量统计口径，需在接口和状态机设计冻结前确认。上述内容不作为当前页面配置项。
+
+### 11.4 原型批注映射
+
+原型中的“!”批注对应业务规则落点，覆盖任务列表版本链路、升级路径配置、预览发布、详情链路节点、阶段与区域联动、阶段概览、异常分类、设备列表、异常回退和任务周期。批注可通过右下角“隐藏批注”开关关闭。
+`;
 
 let uploadTimers = [];
 
@@ -981,7 +1047,7 @@ function renderRequirementDock() {
 }
 
 function renderRequirementsDocPage() {
-  const slides = parsePresentationSlides(requirementsMarkdown);
+  const slides = parsePresentationSlides(requirementsMarkdown + transitionUpgradeRequirementsMarkdown);
   return `
     <section class="page requirements-page prd-doc-shell">
       <div class="annotated-block">
@@ -1360,6 +1426,7 @@ function renderTaskList() {
         ${renderRequirementNote("PRD 11", "列表字段与状态操作", [
             "列表默认按创建时间倒序，不展示更新时间。",
             "升级设备数统一展示 N 台或全量，非执行态执行结果展示 -。",
+            "两阶段差分任务的版本链路使用‘多个源版本 → 过渡版本 → 目标版本’摘要，悬浮查看完整源版本。",
             "操作规则：待发布编辑/删除，升级中详情/结束任务，中止中仅详情，已驳回和已失效详情/复制重建。",
             "列设置需记录用户选择的显示列；刷新只重新拉取列表数据，不改变筛选条件。",
           ])}
@@ -2395,6 +2462,8 @@ function renderStrategyStep() {
         "升级方式支持指定版本、文件导入、手动导入。",
         "差分包选择后先明确直接升级或过渡升级；过渡升级再设置统一过渡版本。",
         "多个源版本在同一张表中勾选，选中结果会同步展示在版本链路中。",
+        "过渡升级只针对 4G 模组差分包任务，整包任务不展示升级路径配置。",
+        "过渡升级只创建一个任务，两个阶段沿用同一批设备范围和升级数量策略，阶段二按设备逐台衔接。",
         "全量展示全量；批量支持每个区域每个版本单批数和任务累计下发上限。",
         "策略字段需记录 dispatchRegions、sourceVersions、quantityMode、batchLimit、maxDispatchTotal 或导入/手动设备校验结果。",
       ])}
@@ -2428,6 +2497,8 @@ function renderPreviewStep() {
         "无可升级时不允许发布；指定版本和文件导入方式发布需进入审批流程。",
         "异常场景支持下载异常明细。",
         "预检结果需记录参与预检数、可升级数、异常数、异常类型和是否允许发布。",
+        "过渡升级预览必须展示多个源版本、统一过渡版本、目标版本和完整版本链路。",
+        "平台需评估两阶段总周期；任务时间不足或任一阶段升级包缺失时阻止提交。",
       ])}
       ${renderPreviewContent(false)}
     </section>
@@ -2555,7 +2626,10 @@ function renderDiffUpgradeChainConfig() {
   const selectedSourceCount = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version)).length;
   const sourceCountLabel = selectedSourceCount ? `${selectedSourceCount} 个源版本` : "请选择源版本";
   const selectedSourceVersions = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
-  const transitionOptions = transitionVersionOptions.map(item => `<option value="${item.version}" ${state.transitionVersion === item.version ? "selected" : ""}>${item.version}（推荐）</option>`).join("");
+  const availableOptions = availableTransitionVersionOptions();
+  const transitionOptions = availableOptions.length
+    ? availableOptions.map(item => `<option value="${item.version}" ${state.transitionVersion === item.version ? "selected" : ""}>${item.version}（推荐）</option>`).join("")
+    : `<option value="">暂无可用过渡版本</option>`;
   const isTransition = state.diffUpgradePath === "transition";
   const pathIssues = transitionPathIssues();
   return `
@@ -2569,6 +2643,16 @@ function renderDiffUpgradeChainConfig() {
       </div>
       <p class="upgrade-path-description">用于设置设备从当前版本升级到目标版本的升级路线。</p>
       <p class="upgrade-path-hint">${isTransition ? "设备将先升级到过渡版本，再升级到目标版本。" : "设备将从当前版本直接升级到目标版本。"}</p>
+      ${renderRequirementNote("PRD 4.2 / 5.3", "升级路径处理逻辑", [
+        "是否过渡升级为差分包任务的路径选择，不新增‘直达/两阶段’独立字段给用户重复选择。",
+        "过渡升级时创建人手动选择一个统一过渡版本，所有已选源版本共用该版本。",
+        "过渡版本候选范围取所有已选源版本可用过渡版本与过渡版本到目标版本可用链路的交集，只展示同时满足两段差分包的版本。",
+        "候选版本还需属于当前 4G 模组产线，且两段差分包均处于可下发状态；未生成可用升级包的版本不进入候选范围。",
+        "源版本增加、删除或目标版本变更后重新计算候选范围；当前选择失效时必须重新选择。",
+        "未选择源版本或候选范围为空时，过渡版本不可选，并阻止进入预览。",
+        "平台在预览和发布前再次校验两段升级包，避免配置完成后包状态变化导致无效链路。",
+        "阶段一待稳定属于阶段一状态，不新增第三个阶段页签。",
+      ])}
       ${pathIssues.length ? `<div class="upgrade-path-error">${pathIssues.map(issue => `<span>${icon("alert")}${escapeHtml(issue)}</span>`).join("")}</div>` : ""}
       ${isTransition ? `
         <div class="upgrade-path-example-label">版本链路</div>
@@ -2578,9 +2662,10 @@ function renderDiffUpgradeChainConfig() {
             <div class="upgrade-path-values">${selectedSourceVersions.length ? selectedSourceVersions.map(item => `<strong>${escapeHtml(item.version)}</strong>`).join("") : `<em>${sourceCountLabel}</em>`}</div>
           </div>
           <i class="upgrade-path-arrow">→</i>
-          <div class="upgrade-path-node transition-node">
+          <div class="upgrade-path-node transition-node ${availableOptions.length ? "" : "is-unavailable"}">
             <span>过渡版本</span>
-            <select id="transitionVersion" aria-label="统一过渡版本" data-transition-version>${transitionOptions}</select>
+            <select id="transitionVersion" aria-label="统一过渡版本" data-transition-version ${availableOptions.length ? "" : "disabled"}>${transitionOptions}</select>
+            <small class="transition-option-help">${availableOptions.length ? `仅展示 ${selectedSourceCount} 个源版本均可升级，且可继续升级到目标版本的候选项` : "请调整源版本或补充两段差分包后再选择"}</small>
           </div>
           <i class="upgrade-path-arrow">→</i>
           <div class="upgrade-path-node">
@@ -2890,6 +2975,7 @@ function renderTaskDetail() {
         ${renderRequirementNote("PRD 12", "顶部任务概览卡", [
           "顶部卡片关注任务本身，状态标签放在任务名称旁边。",
           "展示任务标识、创建人、更新时间、任务说明、目标版本、任务时间、升级方式、升级包和升级区域。",
+        "两阶段差分任务的阶段统计不放入顶部卡片，统一在升级明细中查看，保持与整包任务结构一致。",
           "不展示重复执行概览，不放查看升级明细按钮，避免与页签导航重复。",
           "发布、审批、执行信息由顶部状态、任务进度和流转明细承接。",
         ])}
@@ -2898,7 +2984,8 @@ function renderTaskDetail() {
         ${renderDetailTabs()}
         ${renderRequirementNote("PRD 12", "详情页信息架构", [
           "页签固定为任务概览、升级明细和异常清单。",
-          "任务概览展示任务配置和流转；升级明细先展示两阶段链路与阶段结果，再展示区域升级明细、当前区域概览、异常分类和设备列表。",
+          "任务概览展示任务配置和流转；两阶段差分任务的升级明细按升级链路、区域、概览、异常分类、设备列表顺序展示。",
+          "升级链路节点是唯一的阶段切换入口，点击节点后同步更新下方区域、统计、异常分类和设备明细。",
           "开发评审视图可切换状态和统计规则，但不影响真实任务记录字段。",
         ])}
       </div>
@@ -2944,14 +3031,25 @@ function renderDetailTabContent(detail) {
         : "";
     const exceptionSummary = renderExceptionSummary(detail);
     return `
-        ${isTwoStageTask(detail) ? renderMultiStageDetailPanel(detail) : ""}
-        ${regionPanel ? `<div class="annotated-block">${regionPanel}</div>` : ""}
+        ${isTwoStageTask(detail) ? `<div class="annotated-block">${renderMultiStageDetailPanel(detail)}${renderRequirementNote("PRD 8.3", "升级链路阶段导航", [
+          "节点只展示阶段名称、版本路径、阶段状态和设备数量，不再提供重复的阶段 Tab。",
+          "点击阶段一或阶段二节点作为唯一阶段切换入口，当前节点使用选中态。",
+          "阶段一待稳定仍归入阶段一；阶段二按满足条件的设备逐台进入，不等待整批设备统一切换。",
+          "链路节点切换后，区域升级明细、阶段概览、异常分类和设备列表必须使用同一阶段范围。",
+        ])}</div>` : ""}
+        ${regionPanel ? `<div class="annotated-block">${regionPanel}${isTwoStageTask(detail) ? renderRequirementNote("PRD 8.4", "阶段与区域联动", [
+          "阶段节点负责阶段范围，区域页签负责区域范围，两个控件不互相替代。",
+          "区域卡片的数量、状态和成功率必须使用当前选中阶段的数据。",
+          "页面不提供跨区域全部聚合设备明细，避免阶段和区域统计口径混合。",
+        ]) : ""}</div>` : ""}
         <div class="annotated-block">
           ${renderUpgradeDetailOverview(detail)}
           ${renderRequirementNote("PRD 12", "升级概览统计规则", [
             "文件/手动导入展示固定设备总数、已处理、成功、失败、未处理。",
             "指定版本全量展示已匹配数、成功数、失败数、升级中，不展示未知总数百分比。",
             "指定版本批量展示每个区域每个版本单批数、任务累计下发上限、已匹配数、成功数、失败数和升级中。",
+            "两阶段任务的概览统计只统计当前选中阶段；阶段一待稳定展示在阶段一范围内。",
+            "阶段成功率按阶段成功 ÷（阶段成功 + 阶段失败）计算，待稳定、待进入和升级中不计入分母。",
             "统计记录需区分 matchedCount、batchLimit、maxDispatchTotal、successCount、failedCount、runningCount、pendingCount。",
           ])}
         </div>
@@ -2961,6 +3059,7 @@ function renderDetailTabContent(detail) {
             "仅执行态且存在失败设备时展示。",
             "使用 6 个一级异常分类和 ECharts 基础环形图。",
             "图表与分类列表支持鼠标悬停联动，并提供下载异常明细入口。",
+            "两阶段任务切换阶段后，异常数量和分类必须只对应当前阶段和当前区域。",
             "异常明细需记录 deviceId、exceptionType、exceptionReason、currentVersion、deviceRegion。",
           ])}
         </div>` : ""}
@@ -2969,8 +3068,10 @@ function renderDetailTabContent(detail) {
           ${renderRequirementNote("PRD 12", "设备列表", [
             "非执行态展示空状态，不展示设备表格。",
             "执行态展示进入下发链路的设备；指定版本全量仅展示已动态匹配设备。",
+            "两阶段任务设备列表继承链路节点当前阶段，不再额外增加阶段筛选控件。",
+            "阶段一设备可展示待稳定结果；阶段二设备只展示已进入阶段二的设备。",
             "设备标识搜索与导出设备列表按钮需位于同一工具栏。",
-            "导出需遵循当前设备搜索条件，设备行至少包含设备 ID、源版本、目标版本、所属大区、升级结果和失败原因。",
+            "导出需遵循当前阶段、当前区域和设备搜索条件，设备行至少包含设备 ID、源版本、目标版本、所属大区、升级结果和失败原因。",
           ])}
         </div>
       `
@@ -2982,6 +3083,8 @@ function renderDetailTabContent(detail) {
         "任务进度只表达流程阶段和关键节点时间，不展示设备执行百分比或重复状态摘要。",
         "流转明细完整展示创建、提交/发布、审批、下发、完成或结束节点。",
         "每条流转记录需包含节点名称、操作人、操作时间、节点结果和说明。",
+        "两阶段任务的 7 天周期是整个任务总周期，不拆成两个独立任务窗口；到期后停止新的阶段指令。",
+        "结束任务时停止未开始的阶段指令，正在执行的固件动作完成后回报；等待稳定设备不再进入阶段二。",
         "中止中表示用户已确认结束但仍等待升级中设备回执，期间不再允许重复结束任务。",
         "已完成包含成功和失败设备；已结束表示用户提前手动结束后的最终收敛状态，需记录结束时间和结束原因。",
       ])}
@@ -3017,7 +3120,12 @@ function renderDetailExceptionTab(detail) {
     <div class="scenario-panel-head"><div><h3>异常清单</h3><p>${transitionTask ? "展示发布前排除、阶段异常和回退结果。" : "展示发布前排除和执行异常设备。"}</p></div><button class="btn subtle" type="button" data-action="download-exception">${icon("download")}下载清单</button></div>
     <div class="scenario-summary-grid">${summary}</div>
     <div class="table-wrap"><table><thead><tr><th>设备 ID</th><th>版本</th><th>异常类型</th><th>处理结果</th><th>记录时间</th></tr></thead><tbody>${rows.map(row => `<tr><td>${row.id}</td><td>${row.version}</td><td>${row.reason}</td><td>${statusTag(row.result)}</td><td>${row.time}</td></tr>`).join("")}</tbody></table></div>
-  </section></div>`;
+  </section>${renderRequirementNote("PRD 6.3 / 10", "异常与回退记录边界", [
+    "阶段一失败、阶段二失败和版本异常进入异常清单；版本异常不再重试原升级阶段。",
+    "达到研发定义的失败处理上限后触发回退，页面记录回退结果，不展示具体回退执行方式。",
+    "回退失败设备停止当前任务后续操作，后续通过复制任务或新建任务重新纳入。",
+    "本需求不新增设备覆盖记录和操作审批日志，审批流转沿用现有任务生命周期。",
+  ])}</div>`;
 }
 
 function detailExceptionRows(detail) {
@@ -5127,6 +5235,8 @@ function renderPreviewStrategyNote() {
       ${renderRequirementNote("PRD 03 / 15", "预览弹窗策略口径", [
         "预览发布需展示基本信息、升级策略、策略条件、升级数量和发布动作。",
         "指定版本展示已选分发范围和源版本，不展示未知总量预估。",
+        "差分包过渡升级展示‘多个源版本 → 过渡版本 → 目标版本’，并保留两阶段任务的同一设备范围和数量策略。",
+        "平台在发布前完成两段升级包匹配和任务总周期评估，校验不通过时不允许提交。",
         "文件/手动导入展示清单预检结果和异常分类，异常中不包含区域不匹配。",
       ])}
     </div>
@@ -5408,6 +5518,7 @@ function bindEvents(root) {
       state.packageType = el.dataset.packageCard;
       if (state.packageType === "diff") {
         state.selectedVersions = state.selectedVersions.filter(version => firmwareVersions.some(item => item.version === version && item.diffReady));
+        resetInvalidTransitionVersion();
       } else {
         state.diffUpgradePath = "direct";
       }
@@ -5613,6 +5724,7 @@ function resetExceptionChartFocus(chartEl) {
 function updateFormField(input, shouldRender = false) {
   const key = input.dataset.field;
   state.form[key] = input.value;
+  if (key === "targetVersion") resetInvalidTransitionVersion();
   delete state.errors[key];
 
   const field = input.closest(".field-stack");
@@ -6024,6 +6136,7 @@ function handleAction(action, el) {
         state.selectedVersions = [...state.selectedVersions, version];
       }
       delete state.errors.strategy;
+      resetInvalidTransitionVersion();
       render();
       break;
     }
@@ -6034,6 +6147,7 @@ function handleAction(action, el) {
       const allChecked = selectableVersions.every(version => state.selectedVersions.includes(version));
       state.selectedVersions = allChecked ? [] : selectableVersions;
       if (state.selectedVersions.length) delete state.errors.strategy;
+      resetInvalidTransitionVersion();
       render();
       break;
     }
