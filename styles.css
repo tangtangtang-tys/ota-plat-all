@@ -340,6 +340,7 @@ a {
   min-height: calc(100dvh - var(--topbar-height));
   padding: 24px 32px 40px;
   background: var(--surface);
+  overflow-x: hidden;
 }
 
 .main.blue-zone {
@@ -680,6 +681,7 @@ a {
 
 .annotated-block {
   position: relative;
+  min-width: 0;
 }
 
 .annotated-block.compact-note-block {
@@ -784,6 +786,9 @@ a {
 
 .prd-doc-shell {
   width: min(1320px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
   margin: 0;
   padding: 0 0 64px;
 }
@@ -821,17 +826,104 @@ a {
   line-height: 1.6;
 }
 
+.prd-version-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  margin-bottom: 18px;
+  border: 1px solid #dbe7f5;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(20, 46, 92, 0.05);
+}
+
+.prd-version-bar-title {
+  flex: 0 0 auto;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.prd-version-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+
+.prd-version-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 7px;
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 14px;
+  color: #52627b;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.prd-version-tab:hover {
+  color: #172033;
+  background: #f3f7ff;
+}
+
+.prd-version-tab.active {
+  color: #fff;
+  border-color: #172033;
+  background: #172033;
+  box-shadow: 0 4px 10px rgba(23, 32, 51, 0.16);
+}
+
+.prd-version-tab span {
+  color: #7d8aa0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.prd-version-tab.active span {
+  color: #d5def0;
+}
+
+.prd-version-current {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: #65738a;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.prd-version-current strong {
+  color: var(--blue);
+  font-weight: 800;
+}
+
 .prd-deck-layout {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
+  min-width: 0;
 }
 
 .prd-slide-index {
   position: sticky;
   top: 86px;
+  height: calc(100vh - 112px);
   max-height: calc(100vh - 112px);
+  box-sizing: border-box;
   overflow-y: auto;
   border: 1px solid #dbe7f5;
   border-radius: 8px;
@@ -877,9 +969,12 @@ a {
 .prd-slide-stack {
   display: grid;
   gap: 18px;
+  min-width: 0;
 }
 
 .prd-slide-card {
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 520px;
   border: 1px solid #dbe7f5;
   border-radius: 10px;
@@ -916,6 +1011,19 @@ a {
 .prd-slide-body h3 {
   color: #172033;
   line-height: 1.35;
+}
+
+.prd-slide-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prd-slide-body p,
+.prd-slide-body li,
+.prd-slide-body th,
+.prd-slide-body td {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .prd-slide-body h1 {
@@ -963,21 +1071,32 @@ a {
 
 .prd-slide-body table {
   width: 100%;
-  min-width: 760px;
+  min-width: 0;
   margin: 14px 0 22px;
-  table-layout: auto;
+  table-layout: fixed;
 }
 
 .doc-table-wrap {
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 
 .prd-slide-body th,
 .prd-slide-body td {
   vertical-align: top;
+  /* PRD tables must wrap within the document card instead of inheriting
+     the task-list table's single-line ellipsis behavior. */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .prd-slide-body pre {
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  word-break: break-word;
   overflow-x: auto;
   border-radius: 8px;
   padding: 14px 16px;
@@ -1021,7 +1140,8 @@ a {
 .prd-doc-image-wrap img {
   display: block;
   width: 100%;
-  min-width: 960px;
+  max-width: 100%;
+  min-width: 0;
   height: auto;
   border-radius: 6px;
   background: #f7fafc;
@@ -1069,6 +1189,22 @@ td {
   content: "";
   display: block;
   height: 1px;
+}
+
+/* 详情页设备明细表：长文本列完整展示，不省略截断 */
+.detail-table td,
+.detail-table th {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.detail-table td .status-tag,
+.detail-table td .mini-tag {
+  white-space: nowrap;
 }
 
 th {
@@ -1549,6 +1685,27 @@ tbody tr:hover .sticky-action-col {
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 详情页等非列表场景：版本链路完整换行展示，不截断 */
+.task-overview-field .task-version-chain,
+.condition-summary-grid .task-version-chain,
+.modal .task-version-chain {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.detail-table td .task-version-chain {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .diff-chain-config {
@@ -4508,19 +4665,14 @@ tbody tr:hover .sticky-action-col {
 
 .stage-progress-track {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   gap: 12px;
   position: relative;
 }
 
 .stage-progress-track::before {
-  content: "";
-  position: absolute;
-  top: 18px;
-  right: 12%;
-  left: 12%;
-  height: 2px;
-  background: #d8e2ef;
+  display: none;
 }
 
 .stage-progress-item {
@@ -4529,15 +4681,17 @@ tbody tr:hover .sticky-action-col {
   display: grid;
   width: 100%;
   justify-items: center;
-  gap: 8px;
+  min-height: 110px;
+  align-content: center;
+  gap: 7px;
   border: 1px solid #e2e9f2;
-  border-radius: 8px;
-  padding: 10px 12px 8px;
+  border-radius: 10px;
+  padding: 12px 16px;
   text-align: center;
   color: inherit;
   background: #fff;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
   appearance: none;
   -webkit-appearance: none;
   box-shadow: none;
@@ -4608,6 +4762,53 @@ tbody tr:hover .sticky-action-col {
   box-shadow: 0 0 0 2px rgba(31, 107, 255, 0.1);
 }
 
+.stage-progress-item.active {
+  border-color: #8fb6ff;
+  background: #f7fbff;
+  box-shadow: 0 0 0 2px rgba(31, 107, 255, 0.1);
+}
+
+.stage-progress-item.done {
+  border-color: #c9dafa;
+  background: #fbfdff;
+}
+
+.stage-progress-item.error {
+  border-color: #f0b8b8;
+  background: #fffafa;
+}
+
+.version-node-arrow {
+  position: relative;
+  display: block;
+  width: 72px;
+  height: 2px;
+  flex: 0 0 72px;
+  background: #d8e2ef;
+}
+
+.version-node-arrow::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -1px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid #9aa8ba;
+}
+
+.version-node-arrow.done,
+.version-node-arrow.active {
+  background: #8fb6ff;
+}
+
+.version-node-arrow.done::after,
+.version-node-arrow.active::after {
+  border-left-color: var(--blue);
+}
+
 .stage-current-status {
   display: flex;
   align-items: center;
@@ -4634,12 +4835,16 @@ tbody tr:hover .sticky-action-col {
 }
 
 .stage-progress-item em {
-  max-width: 180px;
+  max-width: 100%;
+  width: 100%;
   margin-top: 3px;
   color: #7b8797;
   font-size: 11px;
   font-style: normal;
   line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .stage-state-summary,
@@ -5138,10 +5343,11 @@ tbody tr:hover .sticky-action-col {
 }
 
 .region-tab-strip strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   font-size: 13px;
+  line-height: 1.35;
 }
 
 .region-tab-strip span {
@@ -5190,9 +5396,10 @@ tbody tr:hover .sticky-action-col {
   color: #172033;
   font-size: 14px;
   font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 .region-current-strip p {
@@ -5654,24 +5861,24 @@ tbody tr:hover .sticky-action-col {
 }
 
 .task-progress-stage-labels strong {
-  overflow: hidden;
   color: inherit;
   font-size: 12px;
   font-weight: 800;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .task-progress-stage-labels em {
-  overflow: hidden;
   color: #9aa7b7;
   font-size: 11px;
   font-style: normal;
   font-weight: 700;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .task-progress-stage-labels span.done,
@@ -7030,9 +7237,9 @@ tbody tr:hover .sticky-action-col {
   color: #172033;
   font-weight: 700;
   line-height: 1.45;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .exception-rank-head strong {
@@ -7543,8 +7750,12 @@ tbody tr:hover .sticky-action-col {
   }
 
   .sidebar {
-    position: static;
+    position: sticky;
+    top: 0;
+    z-index: 15;
     width: 100%;
+    max-height: calc(100dvh - var(--topbar-height));
+    overflow-y: auto;
     display: grid;
     grid-template-columns: 1fr;
     padding: 14px 10px 10px;
@@ -7904,13 +8115,30 @@ tbody tr:hover .sticky-action-col {
     padding: 18px;
   }
 
+  .prd-version-bar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .prd-version-tabs {
+    width: 100%;
+  }
+
+  .prd-version-current {
+    padding: 0 4px 2px;
+  }
+
   .prd-deck-layout {
     grid-template-columns: 1fr;
   }
 
   .prd-slide-index {
-    position: static;
-    max-height: none;
+    position: sticky;
+    top: 72px;
+    height: auto;
+    max-height: 180px;
     display: flex;
     gap: 8px;
     overflow-x: auto;
@@ -8064,6 +8292,26 @@ tbody tr:hover .sticky-action-col {
     justify-content: flex-start;
   }
 
+  .multi-stage-panel {
+    overflow-x: auto;
+  }
+
+  .version-node-track {
+    min-width: 650px;
+    grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .version-node-arrow {
+    width: 28px;
+    flex-basis: 28px;
+  }
+
+  .stage-progress-item {
+    min-height: 102px;
+    padding: 10px 8px;
+  }
+
   .page-input {
     width: 56px;
   }
@@ -8073,6 +8321,16 @@ tbody tr:hover .sticky-action-col {
 }
 
 @media (max-width: 860px) {
+  .stage-progress-track {
+    grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .version-node-arrow {
+    width: 36px;
+    flex-basis: 36px;
+  }
+
   .stage-state-summary,
   .scenario-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

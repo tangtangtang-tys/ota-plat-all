@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310" viewBox="0 0 1200 310" role="img" aria-labelledby="title desc">
+  <title id="title">4G模组差分包过渡升级分支</title>
+  <desc id="desc">多个源版本经过统一过渡版本后升级到目标版本</desc>
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#5b78a6"/></marker></defs>
+  <rect width="1200" height="310" rx="16" fill="#f7faff"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif" text-anchor="middle">
+    <g fill="#fff" stroke="#8db5ef" stroke-width="2"><rect x="48" y="112" width="180" height="72" rx="12"/><rect x="320" y="112" width="196" height="72" rx="12"/><rect x="608" y="112" width="196" height="72" rx="12"/><rect x="896" y="112" width="220" height="72" rx="12"/></g>
+    <g fill="#172033" font-size="17" font-weight="700"><text x="138" y="142">选择多个源版本</text><text x="138" y="166">V1.0 / V1.1 / V1.2</text><text x="418" y="142">阶段一：源版本</text><text x="418" y="166">→ 统一过渡版本</text><text x="706" y="142">阶段二：过渡版本</text><text x="706" y="166">→ 目标版本</text><text x="1006" y="142">升级明细</text><text x="1006" y="166">阶段页签查看结果</text></g>
+    <g stroke="#5b78a6" stroke-width="2" marker-end="url(#arrow)"><path d="M228 148H314"/><path d="M516 148H602"/><path d="M804 148H890"/></g>
+    <path d="M418 184v56h288v-56" fill="none" stroke="#4f9b78" stroke-width="2" stroke-dasharray="6 5"/>
+    <text x="562" y="272" fill="#397a5b" font-size="15">设备回报过渡版本并重新上线后，逐台进入阶段二；不新增独立“等待稳定”阶段</text>
+    <text x="600" y="46" fill="#42618f" font-size="19" font-weight="800">4G 模组差分包过渡升级分支</text>
+  </g>
+</svg>
