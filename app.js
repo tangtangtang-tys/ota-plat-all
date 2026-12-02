@@ -274,7 +274,8 @@ const transitionVersionOptions = [
 
 function availableTransitionVersionOptions() {
   if (state.packageType !== "diff" || state.diffUpgradePath !== "transition") return [];
-  const selectedItems = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
+  const sourceVersions = activePathSourceVersions();
+  const selectedItems = firmwareVersions.filter(item => item.diffReady && sourceVersions.includes(item.version));
   if (!selectedItems.length || !state.form.targetVersion) return [];
   return transitionVersionOptions.filter(option => {
     if (option.version === state.form.targetVersion || selectedItems.some(item => item.version === option.version)) return false;
@@ -296,10 +297,35 @@ function eligibleSelectedVersions() {
   return state.selectedVersions.filter(version => firmwareVersions.some(item => item.version === version && (state.packageType !== "diff" || item.diffReady)));
 }
 
+// 文件导入 / 手动导入：源版本来自设备清单校验结果，而非手动勾选
+function importListSourceVersions() {
+  if (state.strategy === "manual") {
+    const versions = state.manualDevices
+      .filter(device => device.deviceId && device.version && device.version !== "自动检索中")
+      .map(device => device.version);
+    return [...new Set(versions)];
+  }
+  if (state.strategy === "file") {
+    // 模拟文件解析识别出的源版本分布
+    return state.fileUploaded && state.fileUploadStatus === "uploaded" ? ["23.422.208.91", "23.110.105.46"] : [];
+  }
+  return [];
+}
+
+// 当前策略下参与升级路径计算的源版本（指定版本 = 勾选；文件/手动 = 清单识别）
+function activePathSourceVersions() {
+  if (state.strategy === "version") return eligibleSelectedVersions();
+  return importListSourceVersions();
+}
+
 function transitionPathIssues() {
   if (state.packageType !== "diff" || state.diffUpgradePath !== "transition") return [];
-  const selectedItems = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
-  if (!selectedItems.length) return [];
+  const sourceVersions = activePathSourceVersions();
+  const selectedItems = firmwareVersions.filter(item => item.diffReady && sourceVersions.includes(item.version));
+  if (state.strategy !== "version" && !sourceVersions.length) {
+    return ["请先上传设备清单或录入设备，识别源版本后再配置升级路径"];
+  }
+  if (!selectedItems.length) return ["暂无同时满足所有源版本和目标版本的过渡版本差分包"];
   const availableOptions = availableTransitionVersionOptions();
   if (!availableOptions.length) return ["暂无同时满足所有源版本和目标版本的过渡版本差分包"];
   if (!state.transitionVersion) return ["请选择可用的过渡版本"];
@@ -1964,7 +1990,7 @@ function buildPublishedTask() {
     condition: publishedTaskConditionText(),
     strategyCondition: strategyConditionRecord(),
     sourceScope: publishedTaskSourceScope(selectedVersionText),
-    sourceVersions: eligibleSelectedVersions(),
+    sourceVersions: state.strategy === "version" ? eligibleSelectedVersions() : (state.packageType === "diff" && state.diffUpgradePath === "transition" ? importListSourceVersions() : []),
     importFileName: state.strategy === "file" ? (state.uploadFileName || "20.121.102.29.csv") : "",
     importFileAvailable: state.strategy === "file",
     syncBatchId: "",
@@ -2775,9 +2801,11 @@ function renderVersionStrategy(packageLabel) {
 }
 
 function renderDiffUpgradeChainConfig() {
-  const selectedSourceCount = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version)).length;
-  const sourceCountLabel = selectedSourceCount ? `${selectedSourceCount} 个源版本` : "请选择源版本";
-  const selectedSourceVersions = firmwareVersions.filter(item => item.diffReady && state.selectedVersions.includes(item.version));
+  const pathSourceVersions = activePathSourceVersions();
+  const sourceCountLabel = pathSourceVersions.length
+    ? `${pathSourceVersions.length} 个源版本`
+    : state.strategy === "version" ? "请选择源版本" : "待设备清单识别源版本";
+  const selectedSourceVersions = firmwareVersions.filter(item => item.diffReady && pathSourceVersions.includes(item.version));
   const availableOptions = availableTransitionVersionOptions();
   const transitionOptions = availableOptions.length
     ? availableOptions.map(item => `<option value="${item.version}" ${state.transitionVersion === item.version ? "selected" : ""}>${item.version}（推荐）</option>`).join("")
@@ -2797,10 +2825,11 @@ function renderDiffUpgradeChainConfig() {
       <p class="upgrade-path-hint">${isTransition ? "设备将先升级到过渡版本，再升级到目标版本。" : "设备将从当前版本直接升级到目标版本。"}</p>
       ${renderRequirementNote("PRD 4.2 / 5.3", "升级路径处理逻辑", [
         "是否过渡升级为差分包任务的路径选择，不新增‘直达/两阶段’独立字段给用户重复选择。",
-        "过渡升级时创建人手动选择一个统一过渡版本，所有已选源版本共用该版本。",
-        "过渡版本候选范围取所有已选源版本可用过渡版本与过渡版本到目标版本可用链路的交集，只展示同时满足两段差分包的版本。",
+        "过渡升级时创建人手动选择一个统一过渡版本，所有源版本共用该版本。",
+        "过渡版本候选范围取所有源版本可用过渡版本与过渡版本到目标版本可用链路的交集，只展示同时满足两段差分包的版本。",
         "候选版本还需属于当前 4G 模组产线，且两段差分包均处于可下发状态；未生成可用升级包的版本不进入候选范围。",
         "源版本增加、删除或目标版本变更后重新计算候选范围；当前选择失效时必须重新选择。",
+        "指定版本的源版本来自勾选；文件导入和手动导入的源版本来自设备清单校验结果，无需手动勾选。",
         "未选择源版本或候选范围为空时，过渡版本不可选，并阻止进入预览。",
         "平台在预览和发布前再次校验两段升级包，避免配置完成后包状态变化导致无效链路。",
         "已到达过渡版本的设备通过当前版本和结果体现进度，不新增阶段页签。",
@@ -2817,7 +2846,7 @@ function renderDiffUpgradeChainConfig() {
           <div class="upgrade-path-node transition-node ${availableOptions.length ? "" : "is-unavailable"}">
             <span>过渡版本</span>
             <select id="transitionVersion" aria-label="统一过渡版本" data-transition-version ${availableOptions.length ? "" : "disabled"}>${transitionOptions}</select>
-            <small class="transition-option-help">${availableOptions.length ? `仅展示 ${selectedSourceCount} 个源版本均可升级，且可继续升级到目标版本的候选项` : "请调整源版本或补充两段差分包后再选择"}</small>
+            <small class="transition-option-help">${availableOptions.length ? `仅展示 ${pathSourceVersions.length} 个源版本均可升级，且可继续升级到目标版本的候选项` : "请调整源版本或补充两段差分包后再选择"}</small>
           </div>
           <i class="upgrade-path-arrow">→</i>
           <div class="upgrade-path-node">
@@ -2926,8 +2955,19 @@ function renderFileStrategy(packageLabel) {
     <div class="import-panel">
       ${renderUploadState()}
     </div>
+    ${state.packageType === "diff" ? renderImportUpgradePathSection() : ""}
     ${renderStrategyConditions()}
     ${renderFieldError("fileUpload")}
+  `;
+}
+
+// 文件/手动导入的升级路径配置区（差分包时展示）
+function renderImportUpgradePathSection() {
+  return `
+    <section class="upgrade-strategy-card has-upgrade-path">
+      <div class="design-section-title"><span class="design-section-icon">${icon("sliders")}</span><strong>升级路径</strong></div>
+      ${renderDiffUpgradeChainConfig()}
+    </section>
   `;
 }
 
@@ -3010,6 +3050,7 @@ function renderManualStrategy(packageLabel) {
         </table>
       </div>
     </div>
+    ${state.packageType === "diff" ? renderImportUpgradePathSection() : ""}
     ${renderStrategyConditions()}
     ${renderFieldError("manualDevices")}
   `;
@@ -5380,7 +5421,7 @@ function renderPreviewStrategyNote() {
 }
 
 function previewDiffChainText() {
-  const selected = eligibleSelectedVersions();
+  const selected = activePathSourceVersions();
   const sourceLabel = selected.length > 1 ? `多个源版本（${selected.length} 个）` : (selected[0] || "源版本");
   return state.diffUpgradePath === "transition"
     ? `${sourceLabel} → ${state.transitionVersion} → ${state.form.targetVersion}`
@@ -5432,7 +5473,7 @@ function renderPreviewContent(compact) {
         <div class="info-grid preview-strategy-grid">
           <dl>
             <dt>升级包：</dt><dd><span class="mini-tag blue">${state.packageType === "whole" ? "整包" : "差分包"}</span></dd>
-            ${state.strategy === "version" && state.packageType === "diff" ? `<dt>升级路径：</dt><dd>${state.diffUpgradePath === "transition" ? "过渡升级" : "直接升级"}</dd><dt>版本链路：</dt><dd>${escapeHtml(previewDiffChainText())}</dd>` : ""}
+            ${state.packageType === "diff" ? `<dt>升级路径：</dt><dd>${state.diffUpgradePath === "transition" ? "过渡升级" : "直接升级"}</dd>${state.diffUpgradePath === "transition" ? `<dt>版本链路：</dt><dd>${escapeHtml(previewDiffChainText())}</dd>` : ""}` : ""}
             <dt>升级策略：</dt><dd>${meta.title}</dd>
             <dt>升级区域：</dt><dd>${state.strategy === "version" ? "按已选区域" : "按设备所属大区自动分发"}</dd>
             <dt>策略条件：</dt><dd>${strategyConditionText()}</dd>
@@ -5998,6 +6039,8 @@ function validateStep(step) {
     if (state.strategy === "version" && state.quantityMode === "batch" && state.maxDispatchTotal !== "" && Number(state.maxDispatchTotal) <= 0) errors.maxDispatchTotal = "请输入大于 0 的任务累计下发上限";
     if (state.strategy === "file" && state.fileUploadStatus !== "uploaded") errors.fileUpload = "请先上传设备清单";
     if (state.strategy === "manual" && !state.manualDevices.some(device => device.deviceId && device.status === "可升级")) errors.manualDevices = "请至少添加一台可升级设备";
+    if (state.strategy === "file" && transitionPathIssues().length) errors.strategy = transitionPathIssues()[0];
+    if (state.strategy === "manual" && transitionPathIssues().length) errors.strategy = transitionPathIssues()[0];
   }
   state.errors = errors;
   return Object.keys(errors);
@@ -6019,6 +6062,8 @@ function validatePublishReady() {
   if (state.strategy === "version" && state.quantityMode === "batch" && state.maxDispatchTotal !== "" && Number(state.maxDispatchTotal) <= 0) errors.maxDispatchTotal = "请输入大于 0 的任务累计下发上限";
   if (state.strategy === "file" && state.fileUploadStatus !== "uploaded") errors.fileUpload = "请先上传设备清单";
   if (state.strategy === "manual" && !state.manualDevices.some(device => device.deviceId && device.status === "可升级")) errors.manualDevices = "请至少添加一台可升级设备";
+  if (state.strategy === "file" && transitionPathIssues().length) errors.strategy = transitionPathIssues()[0];
+  if (state.strategy === "manual" && transitionPathIssues().length) errors.strategy = transitionPathIssues()[0];
   state.errors = errors;
   return Object.keys(errors);
 }
